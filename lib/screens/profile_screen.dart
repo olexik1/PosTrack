@@ -7,9 +7,12 @@ import 'package:go_router/go_router.dart';
 import 'package:mail_tracking_service/exceptions/auth_exception.dart';
 import 'package:mail_tracking_service/widgets/app_snack_bar.dart';
 import 'package:mail_tracking_service/utils/validators.dart';
-import 'package:mail_tracking_service/widgets/avatar_picker_dialog.dart';
 import 'package:mail_tracking_service/models/auth_provider.dart';
 import 'package:provider/provider.dart';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
+
+import '../services/storage_repository.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -58,18 +61,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ..showSnackBar(bar);
   }
 
-  Future<void> _changePhoto(String? url) async {
+  Future<void> _changePhoto() async {
     try {
-      await context.read<AppAuthProvider>().updatePhoto(photoUrl: url);
+      final picker = ImagePicker();
+
+      final image = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+
+      if (image == null || !mounted) return;
+
+      final bytes = await image.readAsBytes();
+      final extension = image.name.split('.').last.toLowerCase();
+
+      await context.read<AppAuthProvider>().uploadAvatar(
+        bytes: bytes,
+        extension: extension,
+      );
+
       if (!mounted) return;
-      setState(() => _photoUrl = url);
-      _showSnack(AppSnackBar.success(url == null ? 'Фото видалено' : 'Фото оновлено'));
+
+      final updatedUser = context.read<AppAuthProvider>().user;
+
+      setState(() {
+        _photoUrl = updatedUser?.photoURL;
+      });
+
+      _showSnack(AppSnackBar.success('Фото оновлено'));
     } on AuthException catch (e) {
       if (!mounted) return;
       _showSnack(AppSnackBar.error(e.translateFirebaseException()));
+    } on FileUploadException catch (e) {
+      if (!mounted) return;
+      _showSnack(AppSnackBar.error(e.message));
     } catch (e) {
       if (!mounted) return;
-      _showSnack(AppSnackBar.error('Не вдалося виконати операцію. Спробуйте ще раз'));
+      _showSnack(AppSnackBar.error('Сталася невідома помилка'));
+    }
+  }
+
+  Future<void> _deletePhoto() async {
+    try {
+      await context.read<AppAuthProvider>().updatePhoto();
+
+      if (!mounted) return;
+
+      setState(() {
+        _photoUrl = null;
+      });
+
+      _showSnack(AppSnackBar.success('Фото видалено'));
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      _showSnack(AppSnackBar.error(e.translateFirebaseException()));
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack(
+        AppSnackBar.error('Не вдалося видалити фото'),
+      );
     }
   }
 
@@ -136,13 +186,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     SizedBox(
                                       height: 40,
                                       child: ElevatedButton.icon(
-                                        onPressed: authProvider.isLoading
-                                            ? null
-                                            : () async {
-                                          final url = await showAvatarPicker(context, selectedUrl: _photoUrl);
-                                          if (url == null || !mounted) return;
-                                          await _changePhoto(url);
-                                        },
+                                          onPressed: authProvider.isLoading ? null : _changePhoto,
                                         icon: const Icon(Icons.photo_camera_outlined),
                                         label: const Text("Змінити фото"),
                                         style: ElevatedButton.styleFrom(
@@ -154,7 +198,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     SizedBox(
                                       height: 40,
                                       child: TextButton(
-                                        onPressed: (authProvider.isLoading || _photoUrl == null) ? null : () => _changePhoto(null),
+                                        onPressed: (authProvider.isLoading || _photoUrl == null)
+                                            ? null
+                                            : _deletePhoto,
                                         child: const Text(
                                           "Видалити",
                                           style: TextStyle(color: AppColors.hint),

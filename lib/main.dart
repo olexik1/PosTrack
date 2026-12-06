@@ -2,8 +2,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:mail_tracking_service/models/parcel_provider.dart';
 import 'package:mail_tracking_service/router.dart';
+import 'package:mail_tracking_service/services/storage_repository.dart';
 import 'package:mail_tracking_service/theme/app_theme.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'firebase_options.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -37,10 +39,16 @@ Future<void> main() async {
         );
 
         await FirebaseAuth.instance.authStateChanges().first;
-
         setupAnalyticsTracking();
 
-        WidgetsFlutterBinding.ensureInitialized();
+        await Supabase.initialize(
+          url: supabaseUrl,
+          publishableKey: supabaseAnonKey,
+          accessToken: () async {
+            return await FirebaseAuth.instance.currentUser?.getIdToken();
+          },
+        );
+
         await initializeDateFormatting('uk', null);
 
         runApp(const MyApp());
@@ -55,10 +63,19 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
         providers: [
+          Provider<StorageRepository>(create: (_) => SupabaseStorageRepository()),
           Provider<ParcelRepository>(create: (_) => FirestoreParcelRepository()),
-          ChangeNotifierProvider(create: (_) => AppAuthProvider(AuthRepository())),
+          ChangeNotifierProvider(
+            create: (ctx) => AppAuthProvider(
+              AuthRepository(),
+              ctx.read<StorageRepository>(),
+            ),
+          ),
           ChangeNotifierProxyProvider<AppAuthProvider, ParcelProvider>(
-            create: (ctx) => ParcelProvider(ctx.read<ParcelRepository>()),
+            create: (ctx) => ParcelProvider(
+              ctx.read<ParcelRepository>(),
+              ctx.read<StorageRepository>(),
+            ),
             update: (_, auth, parcels) => parcels!..setUser(auth.user?.uid),
           ),
         ],

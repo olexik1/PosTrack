@@ -6,6 +6,8 @@ import 'package:mail_tracking_service/models/parcel_status.dart';
 import 'package:mail_tracking_service/models/parcel_repository.dart';
 import 'package:mail_tracking_service/models/status_history.dart';
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:mail_tracking_service/services/storage_repository.dart';
 
 enum SortOrder {
   newFirst('Спочатку нові (за датою)'), oldFirst('Спочатку старі (за датою)');
@@ -15,6 +17,7 @@ enum SortOrder {
 
 class ParcelProvider extends ChangeNotifier {
   final ParcelRepository _repository;
+  final StorageRepository _storageRepository;
 
   // // --------------- Взаємодія з БД та UI ---------------
   StreamSubscription<List<Parcel>>? _subscription;
@@ -96,14 +99,16 @@ class ParcelProvider extends ChangeNotifier {
   }
 
   // --------------- Конструктор  ---------------
-  ParcelProvider(this._repository, {
-    this.searchQuery = '',
-    this.selectedStatus,
-    this.selectedCarrier,
-    this.sortOrder = SortOrder.newFirst,
-    this.currentPage = 1,
-    this.itemsPerPage = 3,
-  });
+  ParcelProvider(
+      this._repository,
+      this._storageRepository, {
+        this.searchQuery = '',
+        this.selectedStatus,
+        this.selectedCarrier,
+        this.sortOrder = SortOrder.newFirst,
+        this.currentPage = 1,
+        this.itemsPerPage = 3,
+      });
 
   // --------------- Геттери  ---------------
   bool get isLoading => _isLoading;
@@ -167,22 +172,152 @@ class ParcelProvider extends ChangeNotifier {
 
   Future<void> addFromForm(ParcelFormValues v) {
     final uid = _ownerId;
-    if (uid == null) throw StateError('Користувач не авторизований');
+
+    if (uid == null) {
+      throw StateError('Користувач не авторизований');
+    }
+
     final now = DateTime.now();
-    final parcel = Parcel('', uid, v.title, v.trackingNumber, v.carrier,
-        v.status, v.date, v.sender, v.recipient, v.note, now, now, null);
-    return _run(() => _repository.addParcel(parcel));
+
+    final parcel = Parcel(
+      '',
+      uid,
+      v.title,
+      v.trackingNumber,
+      v.carrier,
+      v.status,
+      v.date,
+      v.sender,
+      v.recipient,
+      v.note,
+      now,
+      now,
+      null,
+    );
+
+    return _run(() async {
+      final id = await _repository.addParcel(parcel);
+
+      if (v.photoBytes == null) return;
+
+      final extension = v.photoExtension!;
+      final path =
+          '$uid/$id/${DateTime.now().millisecondsSinceEpoch}.$extension';
+
+      String? uploadedUrl;
+
+      try {
+        uploadedUrl = await _storageRepository.uploadImage(
+          bucket: 'parcel-photos',
+          path: path,
+          bytes: v.photoBytes!,
+          contentType: extension == 'png' ? 'image/png' : 'image/jpeg',
+        );
+
+        final savedParcel = Parcel(
+          id,
+          uid,
+          v.title,
+          v.trackingNumber,
+          v.carrier,
+          v.status,
+          v.date,
+          v.sender,
+          v.recipient,
+          v.note,
+          now,
+          DateTime.now(),
+          uploadedUrl,
+        );
+
+        await _repository.updateParcel(savedParcel);
+      } catch (_) {
+        try {
+          await _storageRepository.delete(
+            bucket: 'parcel-photos',
+            path: path,
+          );
+        } catch (_) {}
+
+        try {
+          await _repository.deleteParcel(id);
+        } catch (_) {}
+
+        rethrow;
+      }
+    });
   }
 
   Future<void> updateFromForm(String id, ParcelFormValues v) {
     final old = byId(id);
-    if (old == null) throw StateError('Посилку не знайдено');
-    final updated = Parcel(old.id, old.ownerId, v.title, v.trackingNumber,
-        v.carrier, v.status, v.date, v.sender, v.recipient, v.note,
-        old.createdAt, DateTime.now(), old.photoUrl);
-    final entry =
-    v.status != old.status ? StatusHistory(v.status, DateTime.now()) : null;
-    return _run(() => _repository.updateParcel(updated, historyEntry: entry));
+
+    if (old == null) {
+      throw StateError('Посилку не знайдено');
+    }
+
+    return _run(() async {
+      String? photoUrl = old.photoUrl;
+      String? uploadedPath;
+
+      try {
+        if (v.removePhoto) {
+          photoUrl = null;
+        } else if (v.photoBytes != null) {
+          final uid = _ownerId;
+
+          if (uid == null) {
+            throw StateError('Користувач не авторизований');
+          }
+
+          final extension = v.photoExtension!;
+          uploadedPath =
+          '$uid/$id/${DateTime.now().millisecondsSinceEpoch}.$extension';
+
+          photoUrl = await _storageRepository.uploadImage(
+            bucket: 'parcel-photos',
+            path: uploadedPath,
+            bytes: v.photoBytes!,
+            contentType: extension == 'png' ? 'image/png' : 'image/jpeg',
+          );
+        }
+
+        final updated = Parcel(
+          old.id,
+          old.ownerId,
+          v.title,
+          v.trackingNumber,
+          v.carrier,
+          v.status,
+          v.date,
+          v.sender,
+          v.recipient,
+          v.note,
+          old.createdAt,
+          DateTime.now(),
+          photoUrl,
+        );
+
+        final entry = v.status != old.status
+            ? StatusHistory(v.status, DateTime.now())
+            : null;
+
+        await _repository.updateParcel(
+          updated,
+          historyEntry: entry,
+        );
+      } catch (_) {
+        if (uploadedPath != null) {
+          try {
+            await _storageRepository.delete(
+              bucket: 'parcel-photos',
+              path: uploadedPath,
+            );
+          } catch (_) {}
+        }
+
+        rethrow;
+      }
+    });
   }
 
   Future<void> changeStatus(String id, ParcelStatus status, String? branch) =>

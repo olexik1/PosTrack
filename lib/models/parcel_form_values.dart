@@ -1,5 +1,6 @@
 import 'package:mail_tracking_service/models/parcel_carrier.dart';
 import 'package:mail_tracking_service/models/parcel_status.dart';
+import 'dart:typed_data';
 
 class ParcelFormValues {
   final String title;
@@ -11,6 +12,10 @@ class ParcelFormValues {
   final ParcelStatus status;
   final String note;
 
+  final Uint8List? photoBytes;
+  final String? photoExtension;
+  final bool removePhoto;
+
   const ParcelFormValues({
     required this.title,
     required this.trackingNumber,
@@ -20,5 +25,8 @@ class ParcelFormValues {
     required this.date,
     required this.status,
     required this.note,
+    this.photoBytes,
+    this.photoExtension,
+    this.removePhoto = false,
   });
 }

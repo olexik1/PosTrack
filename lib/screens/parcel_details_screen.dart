@@ -272,7 +272,10 @@ class _ParcelDetailsScreenState extends State<ParcelDetailsScreen> {
                                   title: "Примітка",
                                   info: parcel?.note ?? "-"
                               ),
-                              const ParcelPhotoField(),
+                              ParcelPhotoField(
+                                photoUrl: parcel?.photoUrl,
+                                readOnly: true,
+                              ),
                             ],
                           ),
                         ],

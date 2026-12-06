@@ -15,8 +15,9 @@ import 'package:mail_tracking_service/utils/validators.dart';
 import 'package:mail_tracking_service/models/parcel_form_values.dart';
 import 'package:mail_tracking_service/widgets/delete_parcel_dialog.dart';
 import 'package:mail_tracking_service/widgets/parcel_photo_field.dart';
-import 'package:mail_tracking_service/widgets/parcel_photo_upload.dart';
 import '../widgets/app_snack_bar.dart';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
 
 
 class ParcelFormScreen extends StatefulWidget {
@@ -48,6 +49,45 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
 
   String _fmt(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+
+  Uint8List? _photoBytes;
+  String? _photoExtension;
+  bool _removePhoto = false;
+
+  Future<void> _pickPhoto() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+
+    if (image == null || !mounted) return;
+
+    final extension = image.name.split('.').last.toLowerCase();
+
+    if (!['jpg', 'jpeg', 'png'].contains(extension)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        AppSnackBar.error('Дозволені формати: JPG, PNG'),
+      );
+      return;
+    }
+
+    final bytes = await image.readAsBytes();
+
+    if (bytes.length > 5 * 1024 * 1024) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        AppSnackBar.error('Розмір фото не повинен перевищувати 5 МБ'),
+      );
+      return;
+    }
+
+    setState(() {
+      _photoBytes = bytes;
+      _photoExtension = extension;
+      _removePhoto = false;
+    });
+  }
 
   @override
   void initState() {
@@ -109,6 +149,9 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
         date: _date,
         status: _status,
         note: _note.text.trim(),
+        photoBytes: _photoBytes,
+        photoExtension: _photoExtension,
+        removePhoto: _removePhoto,
       ));
     } catch (_) {
       if (!mounted) return;
@@ -342,8 +385,18 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
                         isRequired: false,
                         fillColor: AppColors.photoButton,
                       ),
-                      if(_isEdit) const ParcelPhotoField(),
-                      if(!_isEdit) const ParcelPhotoUpload(),
+                      ParcelPhotoField(
+                        photoUrl: _removePhoto ? null : widget.initial?.photoUrl,
+                        selectedBytes: _photoBytes,
+                        onAdd: _pickPhoto,
+                        onRemove: () {
+                          setState(() {
+                            _photoBytes = null;
+                            _photoExtension = null;
+                            _removePhoto = true;
+                          });
+                        },
+                      ),
                       Row(
                         mainAxisAlignment: (!_isEdit) ? MainAxisAlignment.end :
                         MainAxisAlignment.start,

@@ -41,20 +41,24 @@ class FirestoreParcelRepository implements ParcelRepository {
 
   // -------------- CRUD посилок --------------
   @override
-  Future<void> addParcel(Parcel p) async {
+  Future<String> addParcel(Parcel p) async {
     final ref = _parcels.doc();
     final batch = _db.batch();
+
     batch.set(ref, {
       ..._mutableFields(p),
       'ownerId': p.ownerId,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+
     batch.set(
       ref.collection('statusHistory').doc(),
       _historyToMap(StatusHistory(p.status, DateTime.now())),
     );
+
     await batch.commit();
+    return ref.id;
   }
 
   @override
