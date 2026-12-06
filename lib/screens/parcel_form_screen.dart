@@ -16,11 +16,12 @@ import 'package:mail_tracking_service/models/parcel_form_values.dart';
 import 'package:mail_tracking_service/widgets/delete_parcel_dialog.dart';
 import 'package:mail_tracking_service/widgets/parcel_photo_field.dart';
 import 'package:mail_tracking_service/widgets/parcel_photo_upload.dart';
+import '../widgets/app_snack_bar.dart';
 
 
 class ParcelFormScreen extends StatefulWidget {
   final Parcel? initial;
-  final ValueChanged<ParcelFormValues> onSubmit;
+  final Future<void> Function(ParcelFormValues) onSubmit;
 
   const ParcelFormScreen({super.key, this.initial, required this.onSubmit});
 
@@ -39,6 +40,7 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
   late ParcelCarrier _carrier;
   late ParcelStatus _status;
   late DateTime _date;
+  bool _saving = false;
 
   bool get _isEdit => widget.initial != null;
   String get _backPath =>
@@ -94,18 +96,28 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
     setState(() => _status = result.status);
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    widget.onSubmit(ParcelFormValues(
-      title: _title.text.trim(),
-      trackingNumber: _tracking.text.trim(),
-      carrier: _carrier,
-      sender: _sender.text.trim(),
-      recipient: _recipient.text.trim(),
-      date: _date,
-      status: _status,
-      note: _note.text.trim(),
-    ));
+    setState(() => _saving = true);
+    try {
+      await widget.onSubmit(ParcelFormValues(
+        title: _title.text.trim(),
+        trackingNumber: _tracking.text.trim(),
+        carrier: _carrier,
+        sender: _sender.text.trim(),
+        recipient: _recipient.text.trim(),
+        date: _date,
+        status: _status,
+        note: _note.text.trim(),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(AppSnackBar.error('Не вдалося зберегти посилку. Спробуйте ще раз'));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Widget _dropdown<T>({
@@ -355,6 +367,7 @@ class _ParcelFormScreenState extends State<ParcelFormScreen> {
                             label: 'Зберегти посилку',
                             fullWidth: false,
                             onPressed: _submit,
+                            isLoading: _saving,
                           ),
                         ],
                       ),

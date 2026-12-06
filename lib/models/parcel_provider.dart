@@ -263,4 +263,11 @@ class ParcelProvider extends ChangeNotifier {
 
     return parcels.take(n).toList();
   }
+
+  void reload() {
+    final uid = _ownerId;
+    _ownerId = null;
+    setUser(uid);
+    notifyListeners();
+  }
 }

@@ -144,12 +144,12 @@ class FirestoreParcelRepository implements ParcelRepository {
   );
 
   ParcelStatus _status(Object? v) => ParcelStatus.values.firstWhere(
-        (s) => s.label == v,
+        (s) => s.name == v,
     orElse: () => ParcelStatus.created,
   );
 
   ParcelCarrier _carrier(Object? v) => ParcelCarrier.values.firstWhere(
-        (c) => c.label == v,
+        (c) => c.name == v,
     orElse: () => ParcelCarrier.values.first,
   );
 }

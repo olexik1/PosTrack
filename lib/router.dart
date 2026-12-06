@@ -42,23 +42,26 @@ final router = GoRouter(
         ),
         GoRoute(
           path: '/parcels/new',
-          builder: (c, s) => ParcelFormScreen(
-            onSubmit: (v) {
-              c.read<ParcelProvider>().addFromForm(v);
-              ScaffoldMessenger.of(c)
+          builder: (context, state) => ParcelFormScreen(
+            onSubmit: (v) async {
+              await context.read<ParcelProvider>().addFromForm(v);
+
+              if (!context.mounted) return;
+
+              ScaffoldMessenger.of(context)
                 ..hideCurrentSnackBar()
                 ..showSnackBar(AppSnackBar.success('Посилку додано'));
-              c.go('/parcels');
+
+              context.go('/parcels');
             },
           ),
         ),
         GoRoute(path: '/parcels/:id', builder: (c, s) {
-          final strId = s.pathParameters['id'];
-          final intId = strId != null ? int.tryParse(strId) : null;
+          final strId = s.pathParameters['id']!;
 
           return ParcelDetailsScreen(
             previousDetailsRoute: '/parcels',
-            parcelId: intId
+            parcelId: strId
           );
         }),
         GoRoute(
@@ -71,11 +74,15 @@ final router = GoRouter(
             }
             return ParcelFormScreen(
               initial: parcel,
-              onSubmit: (v) {
-                c.read<ParcelProvider>().updateFromForm(id, v);
+              onSubmit: (v) async {
+                await c.read<ParcelProvider>().updateFromForm(id, v);
+
+                if (!c.mounted) return;
+
                 ScaffoldMessenger.of(c)
                   ..hideCurrentSnackBar()
                   ..showSnackBar(AppSnackBar.success('Зміни збережено'));
+
                 c.go('/parcels/$id');
               },
             );

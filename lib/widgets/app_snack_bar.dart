@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:mail_tracking_service/theme/app_colors.dart';
 
 enum AppSnackBarType { error, success }
 
