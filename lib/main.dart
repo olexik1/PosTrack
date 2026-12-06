@@ -10,9 +10,10 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:mail_tracking_service/secrets.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mail_tracking_service/models/auth_provider.dart';
 import 'package:mail_tracking_service/services/auth_repository.dart';
+import 'package:mail_tracking_service/services/firestore_parcel_repository.dart';
+import 'models/parcel_repository.dart';
 
 Future<void> main() async {
     await SentryFlutter.init(
@@ -54,11 +55,11 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
         providers: [
-          ChangeNotifierProvider(
-            create: (_) => ParcelProvider(),
-          ),
-          ChangeNotifierProvider(
-            create: (_) => AppAuthProvider(AuthRepository()),
+          Provider<ParcelRepository>(create: (_) => FirestoreParcelRepository()),
+          ChangeNotifierProvider(create: (_) => AppAuthProvider(AuthRepository())),
+          ChangeNotifierProxyProvider<AppAuthProvider, ParcelProvider>(
+            create: (ctx) => ParcelProvider(ctx.read<ParcelRepository>()),
+            update: (_, auth, parcels) => parcels!..setUser(auth.user?.uid),
           ),
         ],
       child: MaterialApp.router(

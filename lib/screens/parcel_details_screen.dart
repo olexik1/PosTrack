@@ -28,7 +28,7 @@ class ParcelDetailsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final parcelProvider = context.watch<ParcelProvider>();
-    final Parcel? parcel = parcelProvider.getParcelByID(parcelId);
+    final Parcel? parcel = parcelProvider.byId(parcelId.toString());
 
     Future<void> changeStatus(BuildContext context, Parcel parcel) async {
       final result = await showChangeStatusDialog(

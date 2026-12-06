@@ -5,6 +5,7 @@ import 'package:mail_tracking_service/models/parcel_form_values.dart';
 import 'package:mail_tracking_service/models/parcel_status.dart';
 import 'package:mail_tracking_service/models/parcel_repository.dart';
 import 'package:mail_tracking_service/models/status_history.dart';
+import 'dart:async';
 
 enum SortOrder {
   newFirst('Спочатку нові (за датою)'), oldFirst('Спочатку старі (за датою)');
@@ -13,6 +14,17 @@ enum SortOrder {
 }
 
 class ParcelProvider extends ChangeNotifier {
+  final ParcelRepository _repository;
+
+  // // --------------- Взаємодія з БД та UI ---------------
+  StreamSubscription<List<Parcel>>? _subscription;
+  String? _ownerId;
+  List<Parcel> _parcels = [];
+  bool _isLoading = false;
+  bool _isSaving = false;
+  String? _error;
+
+  // --------------- Поля для пошуку та фільтрування ---------------
   String searchQuery;
   ParcelStatus? selectedStatus;
   ParcelCarrier? selectedCarrier;
@@ -20,16 +32,7 @@ class ParcelProvider extends ChangeNotifier {
   int currentPage;
   int itemsPerPage;
 
-  ParcelProvider({
-    this.searchQuery = '',
-    this.selectedStatus,
-    this.selectedCarrier,
-    this.sortOrder = SortOrder.newFirst,
-    this.currentPage = 1,
-    this.itemsPerPage = 3,
-  });
-
-  // Сеттери
+  // --------------- Методи пошуку та фільтрування ---------------
   void setSearchQuery(String query) {
     searchQuery = query;
     currentPage = 1;
@@ -92,10 +95,105 @@ class ParcelProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Геттери
-  List<Parcel> get _parcels => ParcelRepository.getAll();
-  Parcel? getParcelByID(int? id) => (id == null) ? null :
-  ParcelRepository.getById(id);
+  // --------------- Конструктор  ---------------
+  ParcelProvider(this._repository, {
+    this.searchQuery = '',
+    this.selectedStatus,
+    this.selectedCarrier,
+    this.sortOrder = SortOrder.newFirst,
+    this.currentPage = 1,
+    this.itemsPerPage = 3,
+  });
+
+  // --------------- Геттери  ---------------
+  bool get isLoading => _isLoading;
+  bool get isSaving => _isSaving;
+  String? get error => _error;
+
+  // Отримання посилок для конкретного користувача
+  void setUser(String? uid) {
+    if (uid == _ownerId) return;
+    _ownerId = uid;
+    _subscription?.cancel();
+    _parcels = [];
+    _error = null;
+
+    if (uid == null) {
+      _isLoading = false;
+      return;
+    }
+
+    _isLoading = true;
+    _subscription = _repository.watchParcels(uid).listen(
+          (list) {
+        _parcels = list;
+        _isLoading = false;
+        _error = null;
+        notifyListeners();
+      },
+      onError: (_) {
+        _isLoading = false;
+        _error = 'Не вдалося завантажити посилки';
+        notifyListeners();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  // --------------- Допоміжні методи та CRUD посилок ---------------
+  Parcel? byId(String id) => _parcels.where((p) => p.id == id).firstOrNull;
+
+  Stream<List<StatusHistory>> historyOf(String id) =>
+      _repository.watchStatusHistory(id);
+
+  bool isTrackingNumberTaken(String number, {String? excludeId}) =>
+      _parcels.any((p) => p.trackingNumber == number && p.id != excludeId);
+
+  Future<void> _run(Future<void> Function() action) async {
+    _isSaving = true;
+    notifyListeners();
+    try {
+      await action();
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addFromForm(ParcelFormValues v) {
+    final uid = _ownerId;
+    if (uid == null) throw StateError('Користувач не авторизований');
+    final now = DateTime.now();
+    final parcel = Parcel('', uid, v.title, v.trackingNumber, v.carrier,
+        v.status, v.date, v.sender, v.recipient, v.note, now, now, null);
+    return _run(() => _repository.addParcel(parcel));
+  }
+
+  Future<void> updateFromForm(String id, ParcelFormValues v) {
+    final old = byId(id);
+    if (old == null) throw StateError('Посилку не знайдено');
+    final updated = Parcel(old.id, old.ownerId, v.title, v.trackingNumber,
+        v.carrier, v.status, v.date, v.sender, v.recipient, v.note,
+        old.createdAt, DateTime.now(), old.photoUrl);
+    final entry =
+    v.status != old.status ? StatusHistory(v.status, DateTime.now()) : null;
+    return _run(() => _repository.updateParcel(updated, historyEntry: entry));
+  }
+
+  Future<void> changeStatus(String id, ParcelStatus status, String? branch) =>
+      _run(() => _repository.changeStatus(
+        id,
+        StatusHistory(status, DateTime.now(),
+            (branch == null || branch.isEmpty) ? null : branch),
+      ));
+
+  Future<void> deleteParcel(String id) =>
+      _run(() => _repository.deleteParcel(id));
 
   List<Parcel> get filteredParcels {
     final query = searchQuery.trim().toLowerCase();
@@ -128,8 +226,10 @@ class ParcelProvider extends ChangeNotifier {
     return parcels;
   }
 
-  List<Parcel> get visibleParcels => sortedParcels.skip((currentPage - 1) * itemsPerPage).take(itemsPerPage).toList();
-  int get totalPages => (itemsPerPage == 0) ? 0 : (sortedParcels.length / itemsPerPage).ceil();
+  List<Parcel> get visibleParcels =>
+      sortedParcels.skip((currentPage - 1) * itemsPerPage).take(itemsPerPage).toList();
+  int get totalPages =>
+      (itemsPerPage == 0) ? 0 : (sortedParcels.length / itemsPerPage).ceil();
   int get totalFilteredParcels => filteredParcels.length;
 
   bool get hasNextPage {
@@ -150,7 +250,6 @@ class ParcelProvider extends ChangeNotifier {
     }
   }
 
-  // Функції
   int countByStatus(ParcelStatus status) {
     return _parcels.where((p) => p.status == status).toList().length;
   }
@@ -163,161 +262,5 @@ class ParcelProvider extends ChangeNotifier {
     parcels.sort((a, b) => b.date.compareTo(a.date));
 
     return parcels.take(n).toList();
-  }
-
-  void changeStatus(int id, ParcelStatus status, String? comment) {
-    int index = _parcels.indexWhere((p) => p.id == id);
-
-    if(index != -1) {
-      Parcel copyParcel = _parcels[index];
-      List<StatusHistory> newStatusHistory;
-
-      if(copyParcel.statusHistory == null) {
-        newStatusHistory = [
-          StatusHistory(
-            status,
-            DateTime.now(),
-            comment
-          ),
-        ];
-      }
-      else {
-        newStatusHistory = [...copyParcel.statusHistory!];
-        newStatusHistory.add(
-          StatusHistory(
-              status,
-              DateTime.now(),
-              comment
-          ),
-        );
-      }
-
-      Parcel newParcel = Parcel(
-        copyParcel.id,
-        copyParcel.title,
-        copyParcel.trackingNumber,
-        copyParcel.carrier,
-        status,
-        copyParcel.date,
-        copyParcel.sender,
-        copyParcel.recipient,
-        copyParcel.note,
-        newStatusHistory
-      );
-
-      ParcelRepository.updateParcel(newParcel);
-      notifyListeners();
-    }
-  }
-
-  bool isTrackingNumberTaken(String trackingNumber, {int? excludeId}) {
-    Parcel? parcel = _parcels.where((p) =>
-    (p.trackingNumber == trackingNumber) && (p.id != excludeId)).firstOrNull;
-
-    return (parcel == null) ? false : true;
-  }
-
-  void addFromForm(ParcelFormValues values) {
-    int biggestId;
-
-    if(_parcels.isEmpty) {
-      biggestId = 1;
-    }
-    else {
-      biggestId = _parcels.reduce((a, b) => a.id < b.id ? b : a).id;
-    }
-
-    List<StatusHistory> newStatusHistory = [
-      StatusHistory(
-          values.status,
-          DateTime.now(),
-      ),
-    ];
-
-    Parcel newParcel = Parcel(
-        biggestId + 1,
-        values.title,
-        values.trackingNumber,
-        values.carrier,
-        values.status,
-        values.date,
-        values.sender,
-        values.recipient,
-        values.note,
-        newStatusHistory
-    );
-
-    ParcelRepository.addParcel(newParcel);
-    notifyListeners();
-  }
-
-  Parcel? byId(String strId) {
-    int? intId;
-
-    if(strId == "") {
-      return null;
-    } else {
-      intId = int.tryParse(strId);
-    }
-
-    if(intId == null) {
-      return null;
-    } else {
-      return ParcelRepository.getById(intId);
-    }
-  }
-
-  void updateFromForm(String strId, ParcelFormValues values) {
-    int? intId = strId != "" ? int.tryParse(strId) : null;
-
-    if(intId != null) {
-      Parcel? findParcel = getParcelByID(intId);
-
-      if(findParcel != null) {
-        List<StatusHistory>? newStatusHistory = findParcel.statusHistory;
-
-        if(values.status != findParcel.status) {
-          if(findParcel.statusHistory == null) {
-            newStatusHistory = [
-              StatusHistory(
-                values.status,
-                DateTime.now(),
-              ),
-            ];
-          }
-          else {
-            newStatusHistory = [...findParcel.statusHistory!];
-            newStatusHistory.add(
-              StatusHistory(
-                  values.status,
-                  DateTime.now(),
-                  ""
-              ),
-            );
-          }
-        }
-
-        Parcel newParcel = Parcel(
-            findParcel.id,
-            values.title,
-            values.trackingNumber,
-            values.carrier,
-            values.status,
-            values.date,
-            values.sender,
-            values.recipient,
-            values.note,
-            newStatusHistory
-        );
-
-        ParcelRepository.updateParcel(newParcel);
-        notifyListeners();
-      }
-    }
-  }
-
-  void deleteParcel(int id) {
-    ParcelRepository.removeById(id);
-    notifyListeners();
   }
 }
