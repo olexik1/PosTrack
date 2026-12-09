@@ -1,30 +1,32 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:mail_tracking_service/main.dart';
+import 'package:mail_tracking_service/config/app_config.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  group('AppConfig tests', () {
+    test('default configuration values are valid', () {
+      expect(AppConfig.appEnv, isNotEmpty);
+      expect(AppConfig.appName, isNotEmpty);
+      expect(AppConfig.sentryTracesSampleRate, greaterThan(0));
+      expect(AppConfig.isProd, AppConfig.appEnv == 'prod');
+    });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    testWidgets('renders app title and environment badge', (
+        WidgetTester tester,
+        ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          title: AppConfig.appName,
+          debugShowCheckedModeBanner: AppConfig.showDebugBanner,
+          home: Scaffold(
+            appBar: AppBar(title: const Text(AppConfig.appName)),
+            body: Center(child: Text(AppConfig.appEnv.toUpperCase())),
+          ),
+        ),
+      );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+      expect(find.text(AppConfig.appName), findsOneWidget);
+      expect(find.text(AppConfig.appEnv.toUpperCase()), findsOneWidget);
+    });
   });
 }

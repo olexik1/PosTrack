@@ -18,12 +18,12 @@ class ParcelPhotoField extends StatelessWidget {
   });
 
   bool get _hasPhoto =>
-      selectedBytes != null ||
-          (photoUrl != null && photoUrl!.isNotEmpty);
+      selectedBytes != null || (photoUrl != null && photoUrl!.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
@@ -36,43 +36,37 @@ class ParcelPhotoField extends StatelessWidget {
         const SizedBox(height: 12),
 
         if (_hasPhoto)
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxHeight: 250,
-                maxWidth: 500,
+          Container(
+            width: double.infinity,
+            height: 220, // фіксована висота — не стрибає від пропорцій фото
+            decoration: BoxDecoration(
+              color: Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: selectedBytes != null
+                  ? Image.memory(
+                selectedBytes!,
+                fit: BoxFit.contain,
+              )
+                  : Image.network(
+                photoUrl!,
+                fit: BoxFit.contain,
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return const Center(
+                    child: Icon(Icons.broken_image_outlined, size: 48),
+                  );
+                },
               ),
-              child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: selectedBytes != null
-                      ? Image.memory(
-                    selectedBytes!,
-                    fit: BoxFit.contain,
-                  )
-                      : Image.network(
-                    photoUrl!,
-                    fit: BoxFit.contain,
-                    loadingBuilder: (context, child, progress) {
-                      if (progress == null) return child;
-
-                      return const SizedBox(
-                        height: 150,
-                        child: Center(
-                          child: CircularProgressIndicator(),
-                        ),
-                      );
-                    },
-                    errorBuilder: (context, error, stackTrace) {
-                      return const SizedBox(
-                        height: 150,
-                        child: Center(
-                          child: Icon(Icons.broken_image_outlined, size: 48),
-                        ),
-                      );
-                    },
-                  ),
-              ),
-            )
+            ),
           )
         else
           Container(
@@ -102,7 +96,9 @@ class ParcelPhotoField extends StatelessWidget {
 
         if (!readOnly) ...[
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
             children: [
               TextButton.icon(
                 onPressed: onAdd,

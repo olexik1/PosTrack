@@ -16,12 +16,13 @@ import 'package:mail_tracking_service/models/auth_provider.dart';
 import 'package:mail_tracking_service/services/auth_repository.dart';
 import 'package:mail_tracking_service/services/firestore_parcel_repository.dart';
 import 'models/parcel_repository.dart';
+import 'package:mail_tracking_service/config/app_config.dart';
 
 Future<void> main() async {
-    await SentryFlutter.init(
-        (options) {
-          options.dsn = sentryDsn;
-          options.tracesSampleRate = 1.0;
+  await SentryFlutter.init((options) {
+        options.dsn = sentryDsn;
+        options.environment = AppConfig.appEnv;
+        options.tracesSampleRate = AppConfig.sentryTracesSampleRate;
       },
       appRunner: () async {
         WidgetsFlutterBinding.ensureInitialized();
@@ -31,12 +32,15 @@ Future<void> main() async {
 
         await FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true);
 
-        await FirebaseAnalytics.instance.logEvent(
-          name: 'test_analytics',
-          parameters: {
-            'debug_mode': 1,
-          },
-        );
+        if (AppConfig.enableAnalyticsDebug) {
+          await FirebaseAnalytics.instance.logEvent(
+            name: 'test_analytics',
+            parameters: {
+              'debug_mode': 1,
+              'env': AppConfig.appEnv,
+            },
+          );
+        }
 
         await FirebaseAuth.instance.authStateChanges().first;
         setupAnalyticsTracking();
@@ -80,10 +84,11 @@ class MyApp extends StatelessWidget {
           ),
         ],
       child: MaterialApp.router(
+        title: AppConfig.appName,
         theme: AppTheme.light,
         routerConfig: router,
-        debugShowCheckedModeBanner: false,
-      )
+        debugShowCheckedModeBanner: AppConfig.showDebugBanner,
+      ),
     );
   }
 }

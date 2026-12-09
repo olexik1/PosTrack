@@ -1,0 +1,53 @@
+name: Flutter Web CI/CD (Prod)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout source code
+        uses: actions/checkout@v4
+
+      - name: 2. Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: 3. Generate lib/secrets.dart
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          cat << EOF > lib/secrets.dart
+          const String sentryDsn = '$SENTRY_DSN';
+          const String supabaseUrl = '$SUPABASE_URL';
+          const String supabaseAnonKey = '$SUPABASE_ANON_KEY';
+          EOF
+
+      - name: 4. Install dependencies
+        run: flutter pub get
+
+      - name: 5. Static analysis
+        run: flutter analyze
+
+      - name: 6. Run tests
+        run: flutter test
+
+      - name: 7. Build Flutter Web (prod)
+        run: flutter build web --release --dart-define-from-file=.env.prod
+
+      - name: 8. Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT_POSTRACK_9E70C }}'
+          channelId: live
+          projectId: postrack-9e70c

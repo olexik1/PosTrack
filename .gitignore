@@ -49,3 +49,7 @@ app.*.map.json
 
 lib/secrets.dart
 .env
+
+# allow .env.dev and .env.prod to be tracked in version control
+!.env.dev
+!.env.prod

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:mail_tracking_service/widgets/async_body.dart';
 // import 'package:sentry/sentry.dart';
+import 'package:mail_tracking_service/config/app_config.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -41,6 +42,32 @@ class HomeScreen extends StatelessWidget {
                         color: AppColors.textPrimary,
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppConfig.isProd
+                            ? Colors.green.withValues(alpha: 0.15)
+                            : Colors.orange.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppConfig.isProd ? Colors.green : Colors.orange,
+                        ),
+                      ),
+                      child: Text(
+                        AppConfig.appEnv.toUpperCase(),
+                        style: TextStyle(
+                          color: AppConfig.isProd
+                              ? Colors.green.shade800
+                              : Colors.orange.shade800,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     const Spacer(),
